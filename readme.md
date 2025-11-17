@@ -1,223 +1,391 @@
-# Bet Settlement System — Kafka + RocketMQ
+# Bet Settlement Service
 
-## This project demonstrates:
-- Kafka Producer for event outcomes
-- Kafka Consumer to process outcome events
-- RocketMQ Producer to publish settlement messages (bets to be settled)
-- RocketMQ Consumer to settle bets
-- Bet storage in-memory
+A distributed bet settlement system built with Spring Boot, utilizing Apache Kafka for event processing and Apache RocketMQ for settlement message handling.
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Prerequisites](#prerequisites)
+- [Installation and Setup](#installation-and-setup)
+- [API Reference](#api-reference)
+- [Troubleshooting](#troubleshooting)
 
 ---
-## 1. System Setup (Do This Before Running APIs)
 
-### 1.1 Prerequisites
-Ensure the following are installed:
-- Java 18
-- Maven 3.2+
-- Docker & Docker Compose (latest)
+## Overview
 
-### 1.2 Get Your Local Host IP (Required for RocketMQ)
-Run in terminal:
-```
-ipconfig getifaddr en0
-```
-Copy the IPv4 address (example: `192.168.1.15`).
+The Bet Settlement Service is a microservice that demonstrates event-driven architecture for processing and settling bets. The system processes event outcomes and automatically settles related bets based on predefined rules.
 
-### 1.3 Update RocketMQ broker.conf
-Open: `broker.conf` (placed in project root)
-Replace:
-```
-brokerIP1 = <YOUR_LOCAL_IP>
-```
-Example:
-```
-brokerIP1 = 192.168.1.15
-```
+### Key Features
 
-### 1.4 Start Kafka + RocketMQ Using Docker
-From project root:
-```
+- **Event Processing**: Apache Kafka handles event outcome publishing and consumption
+- **Settlement Processing**: Apache RocketMQ manages bet settlement message queuing
+- **In-Memory Storage**: Fast bet storage and retrieval using in-memory repository
+- **RESTful API**: Complete REST API for bet management and event outcome processing
+- **Automatic Settlement**: Asynchronous bet settlement based on event outcomes
+
+### Technology Stack
+
+- **Java 18**
+- **Spring Boot 3.x**
+- **Apache Kafka** - Event streaming platform
+- **Apache RocketMQ** - Message queue for settlement processing
+- **Docker & Docker Compose** - Container orchestration
+- **Maven** - Dependency management and build tool
+
+---
+
+## Architecture
+
+### Workflow
+
+The system follows this settlement workflow:
+
+1. **Bet Placement**
+    - Bets are created via REST API or loaded from `bets.json`
+    - Each bet contains: `betId`, `eventId`, `userId`, `amount`, `eventMarketId`, `eventWinnerId`
+
+2. **Event Outcome Processing**
+    - Event outcome is published via `POST /api/v1/event-outcomes`
+    - Kafka Producer publishes the outcome message to Kafka topic
+    - Kafka Consumer receives and processes the outcome
+    - System queries all bets matching the `eventId`
+
+3. **Settlement Message Creation**
+    - For each matching bet, a `SettlementMessage` is created
+    - Message contains `betId` and `eventWinnerId`
+    - RocketMQ Producer publishes settlement messages
+
+4. **Bet Settlement**
+    - RocketMQ Consumer processes settlement messages
+    - Bet status is updated: `settled = true`
+    - Win/loss determination: `won = (bet.eventWinnerId == outcome.eventWinnerId)`
+
+### Settlement Rules
+
+| Condition | Result |
+|-----------|--------|
+| `bet.eventWinnerId == outcome.eventWinnerId` | Win (`won = true`) |
+| `bet.eventWinnerId != outcome.eventWinnerId` | Loss (`won = false`) |
+
+---
+
+## Prerequisites
+
+Ensure the following software is installed on your system:
+
+- **Java 18** or higher
+- **Maven 3.2+**
+- **Docker** and **Docker Compose** (latest versions)
+- **curl** (for testing APIs)
+- **jq** (optional, for JSON formatting)
+
+---
+
+## Installation and Setup
+
+### Step 1: Configure RocketMQ Broker
+
+RocketMQ requires your local machine's IP address for proper networking.
+
+1. Obtain your local IP address:
+   ```bash
+   ipconfig getifaddr en0
+   ```
+
+   Example output: `192.168.1.15`
+
+2. Update the `broker.conf` file in the project root:
+   ```properties
+   brokerIP1 = <YOUR_LOCAL_IP>
+   ```
+
+   Replace `<YOUR_LOCAL_IP>` with your actual IP address (e.g., `192.168.1.15`)
+
+### Step 2: Start Infrastructure Services
+
+Start Kafka, Zookeeper, and RocketMQ using Docker Compose:
+
+```bash
 docker-compose up -d
 ```
-Verify everything is running:
-```
+
+Verify all containers are running:
+
+```bash
 docker ps
 ```
-You should see these containers:
-- Kafka
-- Zookeeper
-- RocketMQ NameServer
-- RocketMQ Broker
 
-### 1.5 Start the Spring Boot Application
+Expected containers:
+- **Kafka**
+- **Zookeeper**
+- **RocketMQ NameServer**
+- **RocketMQ Broker**
+
+### Step 3: Build and Run the Application
+
+1. Build the project:
+   ```bash
+   mvn clean install
+   ```
+
+2. Start the Spring Boot application:
+   ```bash
+   mvn spring-boot:run
+   ```
+
+The application will start at: **http://localhost:8080**
+
+### Step 4: Verify Application Status
+
+Check if the application is running:
+
+```bash
+curl http://localhost:8080/actuator/health
 ```
-mvn clean install
-mvn spring-boot:run
-```
-Application starts at: http://localhost:8080
 
 ---
-## 2. System Architecture Overview
-Complete bet settlement workflow.
 
-### 2.1 Bet Creation
-Bets can be added in two ways:
-1. Through REST API
-2. Auto-loaded from `bets.json` (File location: `src/main/resources/bets.json`)
+## API Reference
 
-### 2.2 Event Outcome Processing
-Flow after event outcome is published:
-1. Client calls - `POST /api/v1/event-outcomes`
-2. Kafka Producer publishes outcome message
-3. Kafka Consumer receives outcome
-4. System fetches all bets matching `eventId`
-5. For each bet, system creates a `SettlementMessage`:
+Base URL: **http://localhost:8080**
+
+### 1. Create a Bet
+
+**Endpoint:** `POST /api/v1/bets`
+
+**Description:** Create a new bet for a specific event.
+
+**Request Body:**
 ```json
 {
-  "betId": "B0011",
-  "eventWinnerId": "W011"
-}
-```
-6. `SettlementMessage` is produced to RocketMQ
-7. RocketMQ Consumer consumes Settlement message and settles bet: `{settled: true, won: true/false}` based on rules below
-
-### 2.3 Settlement Rules
-- `bet.eventWinnerId == outcome.eventWinnerId` → win
-- Otherwise → loss
-- Bet is updated: `{ settled = true, won = true/false }`
-
----
-## 3. API Usage (Run Only After Setup)
-
-### 3.1 Create Bet
-Example:
-```
-curl --location 'localhost:8080/api/v1/bets' \
---header 'Content-Type: application/json' \
---data '{
   "betId": "B0011",
   "eventId": "E1014",
   "userId": "U502",
   "amount": 250.0,
   "eventMarketId": "MKT10",
   "eventWinnerId": "W011"
-}'
+}
 ```
-Sample Response:
+
+**Example:**
+```bash
+curl -X POST http://localhost:8080/api/v1/bets \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "betId": "B0011",
+    "eventId": "E1014",
+    "userId": "U502",
+    "amount": 250.0,
+    "eventMarketId": "MKT10",
+    "eventWinnerId": "W011"
+  }'
+```
+
+**Response (201 Created):**
 ```json
 {
   "status": 201,
   "message": "Bet created successfully",
-  "data": { ... }
+  "data": {
+    "betId": "B0011",
+    "eventId": "E1014",
+    "userId": "U502",
+    "amount": 250.0,
+    "eventMarketId": "MKT10",
+    "eventWinnerId": "W011",
+    "settled": false,
+    "won": false
+  }
 }
 ```
 
-### 3.2 Load Bets from JSON File
-Automatically loads all bets from: `src/main/resources/bets.json`
+---
 
-### 3.3 Publish Event Outcome (Triggers Kafka Producer)
-`POST /api/v1/event-outcomes`
+### 2. Publish Event Outcome
 
-Example:
-```
-curl --location 'localhost:8080/api/v1/event-outcomes' \
---header 'Content-Type: application/json' \
---data '{
+**Endpoint:** `POST /api/v1/event-outcomes`
+
+**Description:** Publish an event outcome to trigger the settlement process for all related bets.
+
+**Request Body:**
+```json
+{
   "eventId": "E1014",
   "eventName": "Championship Final",
   "eventWinnerId": "W011"
-}'
+}
 ```
-This triggers:
-- Kafka → process outcome
-- RocketMQ → settle bet
 
-### 3.4 Get Final Settled Bet
-`GET /api/v1/bets/{betId}`
+**Example:**
+```bash
+curl -X POST http://localhost:8080/api/v1/event-outcomes \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "eventId": "E1014",
+    "eventName": "Championship Final",
+    "eventWinnerId": "W011"
+  }'
+```
 
-Example Request:
-```
-curl localhost:8080/api/v1/bets/B0011
-```
-Sample Response:
+**Response (200 OK):**
 ```json
 {
   "status": 200,
+  "message": "Event outcome published successfully",
+  "data": null
+}
+```
+
+**Note:** This endpoint triggers the entire settlement workflow asynchronously.
+
+---
+
+### 3. Retrieve Bet Details
+
+**Endpoint:** `GET /api/v1/bets/{betId}`
+
+**Description:** Retrieve details of a specific bet, including settlement status.
+
+**Path Parameter:**
+- `betId` - Unique identifier of the bet
+
+**Example:**
+```bash
+curl http://localhost:8080/api/v1/bets/B0011
+```
+
+**Response (200 OK):**
+```json
+{
+  "status": 200,
+  "message": "Bet retrieved successfully",
   "data": {
     "betId": "B0011",
+    "eventId": "E1014",
+    "userId": "U502",
+    "amount": 250.0,
+    "eventMarketId": "MKT10",
+    "eventWinnerId": "W011",
     "settled": true,
     "won": true
   }
 }
 ```
 
-### 3.5 Quick Runnable Command Set (Copy/Paste Friendly)
-Export a base URL once (macOS/Linux bash/zsh):
-```bash
-export BASE_URL=http://localhost:8080
-```
-PowerShell (Windows):
-```powershell
-$env:BASE_URL = 'http://localhost:8080'
-```
+---
 
-Create Bet (bash/zsh, uses heredoc for readable JSON):
+### Complete Workflow Example
+
+Execute the complete bet settlement workflow:
+
 ```bash
-curl -s -X POST "$BASE_URL/api/v1/bets" \
+# Step 1: Create a bet
+curl -X POST http://localhost:8080/api/v1/bets \
   -H 'Content-Type: application/json' \
-  -d @- <<'JSON' | jq .
-{
-  "betId": "B0011",
-  "eventId": "E1014",
-  "userId": "U502",
-  "amount": 250.0,
-  "eventMarketId": "MKT10",
-  "eventWinnerId": "W011"
-}
-JSON
-```
-(If jq not installed, omit `| jq .`.)
+  -d '{
+    "betId": "B0011",
+    "eventId": "E1014",
+    "userId": "U502",
+    "amount": 250.0,
+    "eventMarketId": "MKT10",
+    "eventWinnerId": "W011"
+  }'
 
-Create Bet (PowerShell):
-```powershell
-$body = @{
-  betId = 'B0011'
-  eventId = 'E1014'
-  userId = 'U502'
-  amount = 250.0
-  eventMarketId = 'MKT10'
-  eventWinnerId = 'W011'
-} | ConvertTo-Json
-curl -Method POST "$env:BASE_URL/api/v1/bets" -ContentType 'application/json' -Body $body
-```
-
-Publish Event Outcome:
-```bash
-curl -s -X POST "$BASE_URL/api/v1/event-outcomes" \
+# Step 2: Publish event outcome (triggers settlement)
+curl -X POST http://localhost:8080/api/v1/event-outcomes \
   -H 'Content-Type: application/json' \
-  -d '{"eventId":"E1014","eventName":"Championship Final","eventWinnerId":"W011"}' | jq .
-```
+  -d '{
+    "eventId": "E1014",
+    "eventName": "Championship Final",
+    "eventWinnerId": "W011"
+  }'
 
-Get Settled Bet:
-```bash
-curl -s "$BASE_URL/api/v1/bets/B0011" | jq .
+# Step 3: Wait a few seconds for async processing, then retrieve settled bet
+sleep 3
+curl http://localhost:8080/api/v1/bets/B0011
 ```
-
-One-Line Full Flow (assuming bet not pre-existing):
-```bash
-export BASE_URL=http://localhost:8080 && \
-curl -s -X POST "$BASE_URL/api/v1/bets" -H 'Content-Type: application/json' -d '{"betId":"B0011","eventId":"E1014","userId":"U502","amount":250.0,"eventMarketId":"MKT10","eventWinnerId":"W011"}' >/dev/null && \
-curl -s -X POST "$BASE_URL/api/v1/event-outcomes" -H 'Content-Type: application/json' -d '{"eventId":"E1014","eventName":"Championship Final","eventWinnerId":"W011"}' >/dev/null && \
-curl -s "$BASE_URL/api/v1/bets/B0011" | jq .
-```
-
-Troubleshooting Tips:
-- If curl fails with connection refused, ensure the Spring Boot app is running.
-- If settlement does not occur, verify Kafka & RocketMQ containers are healthy (`docker ps`).
-- Ensure `broker.conf` has correct local IP before starting containers.
 
 ---
-## 4. Stop All Services
+
+### Loading Bets from JSON File
+
+The application automatically loads bets from `src/main/resources/bets.json` on startup. This file contains pre-configured bets for testing purposes.
+
+To modify the default bets, edit the `bets.json` file and restart the application.
+
+---
+
+## Troubleshooting
+
+### Application Won't Start
+
+**Issue:** Connection refused when accessing `http://localhost:8080`
+
+**Solution:**
+- Verify the Spring Boot application is running: `mvn spring-boot:run`
+- Check for port conflicts: `lsof -i :8080`
+- Review application logs for errors
+
+### Settlement Not Processing
+
+**Issue:** Bets remain unsettled after publishing event outcome
+
+**Solution:**
+1. Verify all Docker containers are healthy:
+   ```bash
+   docker ps
+   docker logs <container_name>
+   ```
+
+2. Check Kafka and RocketMQ containers specifically:
+   ```bash
+   docker logs <kafka_container_id>
+   docker logs <rocketmq_broker_container_id>
+   ```
+
+3. Ensure `broker.conf` has the correct local IP address
+
+### RocketMQ Connection Issues
+
+**Issue:** RocketMQ broker not accessible
+
+**Solution:**
+1. Verify your local IP in `broker.conf` matches your current network IP
+2. Re-run `ipconfig getifaddr en0` to confirm your IP hasn't changed
+3. Restart Docker containers: `docker-compose down && docker-compose up -d`
+
+### Docker Containers Not Starting
+
+**Issue:** `docker-compose up -d` fails
+
+**Solution:**
+- Ensure Docker Desktop is running
+- Check Docker disk space: `docker system df`
+- Clean up unused resources: `docker system prune`
+- Review `docker-compose.yml` for configuration errors
+
+---
+
+## Stopping the Application
+
+### Stop Spring Boot Application
+
+Press `Ctrl+C` in the terminal where the application is running, or:
+
+```bash
+pkill -f "spring-boot:run"
 ```
+
+### Stop Docker Services
+
+```bash
 docker-compose down
+```
+
+To remove volumes as well:
+
+```bash
+docker-compose down -v
 ```
