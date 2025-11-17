@@ -1,0 +1,47 @@
+[
+  {
+    "betId": "B001",
+    "eventId": "E1001",
+    "userId": "U501",
+    "amount": 150.0,
+    "eventMarketId": "MKT01",
+    "eventWinnerId": "W001",
+    "settled": false
+  },
+  {
+    "betId": "B002",
+    "eventId": "E1001",
+    "userId": "U502",
+    "amount": 250.0,
+    "eventMarketId": "MKT01",
+    "eventWinnerId": "W002",
+    "settled": false
+  },
+  {
+    "betId": "B003",
+    "eventId": "E1002",
+    "userId": "U503",
+    "amount": 300.0,
+    "eventMarketId": "MKT02",
+    "eventWinnerId": "W010",
+    "settled": false
+  },
+  {
+    "betId": "B004",
+    "eventId": "E1003",
+    "userId": "U504",
+    "amount": 500.0,
+    "eventMarketId": "MKT03",
+    "eventWinnerId": "W005",
+    "settled": false
+  },
+  {
+    "betId": "B005",
+    "eventId": "E1001",
+    "userId": "U505",
+    "amount": 100.0,
+    "eventMarketId": "MKT01",
+    "eventWinnerId": "W001",
+    "settled": false
+  }
+]
